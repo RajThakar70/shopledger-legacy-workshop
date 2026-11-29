@@ -33,41 +33,54 @@ test('checkout caps SAVE10 and calculates line GST on discounted HSN amounts', (
   ]);
 });
 
-test('CURRENT BEHAVIOUR: invoice uses 18% on gross HSN lines and ignores the SAVE10 cap', () => {
-  const order = addBilledOrder({ orders: [], nextOrderId: 1 }, [rice, ghee], 'SAVE10');
-  const { rows, ...figures } = invoice.computeInvoiceFigures(order);
-
-  assert.deepEqual(figures, {
-    subtotal: 2000, discount: 236, tax: 360,
-    cgst: 180, sgst: 180, total: 2124
-  });
-  assert.deepEqual(rows.map(({ gstPercent, lineTax }) => ({ gstPercent, lineTax })), [
-    { gstPercent: 18, lineTax: 180 },
-    { gstPercent: 18, lineTax: 180 }
-  ]);
-});
-
-test('CURRENT BEHAVIOUR: printed invoice shows the recalculated total and warns about the difference', () => {
+test('printed invoice shows billed GST and total', () => {
   const order = addBilledOrder({ orders: [], nextOrderId: 1 }, [rice, ghee], 'SAVE10');
   const html = invoice.render(order);
 
-  assert.match(html, /CGST \+ SGST \(Total GST\)<\/td><td class="r">₹360\.00/);
-  assert.match(html, /Invoice Total<\/td><td class="r">₹2124\.00/);
-  assert.match(html, /differs from Order Ledger recorded total \(₹2007\.25\) by \+₹116\.75/);
+  assert.match(html, /CGST \+ SGST \(Total GST\)<\/td><td class="r">₹157\.25/);
+  assert.match(html, /Invoice Total<\/td><td class="r">₹2007\.25/);
+  assert.doesNotMatch(html, /<div class="warn-box">/);
 });
 
-test('CURRENT BEHAVIOUR: reconciliation flags a GST mismatch even when the totals match', () => {
+test('reconciliation matches the discounted invoice and skips cancelled orders', () => {
   const db = { orders: [], nextOrderId: 1 };
   addBilledOrder(db, [tea], 'WELCOME');
-  addBilledOrder(db, [tea]);
   addBilledOrder(db, [rice]).status = 'cancelled';
 
   const { rows, ...summary } = reports.getGstReconciliation(db);
-  assert.deepEqual(summary, { totalChecked: 2, mismatchCount: 1, totalDelta: 0 });
-  assert.deepEqual(rows.map(({ orderId, ledgerTax, invoiceTax, ledgerTotal, invoiceTotal, delta, matched }) => ({
-    orderId, ledgerTax, invoiceTax, ledgerTotal, invoiceTotal, delta, matched
-  })), [
-    { orderId: 1, ledgerTax: 85.5, invoiceTax: 90, ledgerTotal: 560.5, invoiceTotal: 560.5, delta: 0, matched: false },
-    { orderId: 2, ledgerTax: 90, invoiceTax: 90, ledgerTotal: 590, invoiceTotal: 590, delta: 0, matched: true }
-  ]);
+  assert.deepEqual(summary, { totalChecked: 1, mismatchCount: 0, totalDelta: 0 });
+  const { ledgerTax, invoiceTax, ledgerTotal, invoiceTotal, matched } = rows[0];
+  assert.deepEqual({ ledgerTax, invoiceTax, ledgerTotal, invoiceTotal, matched }, {
+    ledgerTax: 85.5, invoiceTax: 85.5, ledgerTotal: 560.5, invoiceTotal: 560.5, matched: true
+  });
+});
+
+test('invoice preserves historical billed amounts when line GST cannot be reconstructed', () => {
+  const order = { items: [rice], subtotal: 1000, discount: 0, tax: 100, total: 1100 };
+  const figures = invoice.computeInvoiceFigures(order);
+
+  assert.equal(figures.total, 1100);
+  assert.equal(figures.tax, 100);
+  assert.equal(figures.rows[0].lineTax, null);
+  assert.match(invoice.render(order), /Line GST cannot be reconstructed/);
+});
+
+test('invoice total and GST breakdown match the billed order', () => {
+  const items = [rice, ghee];
+  const order = addBilledOrder({ orders: [], nextOrderId: 1 }, items, 'SAVE10');
+  const figures = invoice.computeInvoiceFigures(order);
+
+  assert.deepEqual({
+    total: figures.total,
+    tax: figures.tax,
+    cgst: figures.cgst,
+    sgst: figures.sgst,
+    lines: figures.rows.map(({ gstPercent, lineTax }) => [gstPercent, lineTax])
+  }, {
+    total: 2007.25,
+    tax: 157.25,
+    cgst: 78.63,
+    sgst: 78.62,
+    lines: [[5, 46.25], [12, 111]]
+  });
 });

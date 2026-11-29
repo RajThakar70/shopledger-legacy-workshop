@@ -1,10 +1,10 @@
 # Invoice and checkout totals
 
 Checkout calculates GST after apportioning the coupon discount across HSN lines.
-The printable invoice recalculates GST on gross lines and uses the default rate
-when the saved line has no explicit rate. Its percentage discount uses the
-tax-inclusive subtotal and does not apply the checkout cap.
+The invoice uses the saved billed amounts and the checkout calculation for its
+line GST. Older orders store aggregate GST rather than per-line tax. If the
+current calculation disagrees with the saved aggregates, the invoice shows the
+billed amounts and omits the line GST figures.
 
-Run `node --test` to check the current checkout, invoice and reconciliation
-behavior with in-memory orders. Reconciliation can flag a GST difference even
-when the invoice and ledger totals match.
+Run `node --test` to verify checkout pricing, invoice rendering and reconciliation
+with in-memory orders.
